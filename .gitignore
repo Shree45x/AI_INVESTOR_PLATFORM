@@ -1,0 +1,110 @@
+
+# ==============================
+# Python Cache
+# ==============================
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# ==============================
+# Virtual Environments
+# ==============================
+venv/
+.venv/
+env/
+ENV/
+
+# ==============================
+# Environment Variables / Secrets
+# ==============================
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+credentials.json
+
+# ==============================
+# IDE / Editors
+# ==============================
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# ==============================
+# Jupyter Notebook
+# ==============================
+.ipynb_checkpoints/
+
+# ==============================
+# RAG / Vector Database
+# ==============================
+chroma_db/
+vector_store/
+vector_db/
+.faiss/
+*.faiss
+*.index
+
+# ==============================
+# Embeddings / Models
+# ==============================
+embeddings/
+models/
+checkpoints/
+*.safetensors
+*.onnx
+*.pt
+*.pth
+*.bin
+
+# ==============================
+# Financial Documents / Data
+# ==============================
+data/raw/
+data/processed/
+data/downloads/
+*.pdf
+*.xlsx
+*.xls
+*.csv
+
+# ==============================
+# Logs
+# ==============================
+logs/
+*.log
+
+# ==============================
+# Temporary Files
+# ==============================
+tmp/
+temp/
+*.tmp
+*.bak
+
+# ==============================
+# OS Files
+# ==============================
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ==============================
+# Build / Distribution
+# ==============================
+build/
+dist/
+*.egg-info/
+
+# ==============================
+# Streamlit
+# ==============================
+.streamlit/secrets.toml
