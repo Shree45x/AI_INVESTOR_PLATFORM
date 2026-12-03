@@ -1,21 +1,17 @@
 
-from services.embedding_service import build_embedding_service
-from vectorstore.chroma_vector_store import ChromaVectorStore
+from langchain_core.documents import Document
 
 
 class HybridRetriever:
 
     def __init__(self, vector_store):
 
-        # Existing ChromaDB collection
         self.collection = vector_store.client._collection
 
-        # Existing vector store retriever
         self.semantic_retriever = vector_store.client
 
     def keyword_search(self, company, year, keywords):
 
-        # Fetch documents belonging to the selected company and year
         results = self.collection.get(
             where={
                 "$and": [
@@ -26,33 +22,38 @@ class HybridRetriever:
             include=["documents", "metadatas"]
         )
 
-        matched_documents = []
+        matched = []
 
-        # Inspect each stored document
-        for document, metadata in zip(
-            results["documents"],
-            results["metadatas"]
+        for content, metadata in zip(
+            results["documents"] or [],
+            results["metadatas"] or []
         ):
 
-            document_lower = document.lower()
+            text = content.lower()
 
-            # Check whether any financial keyword exists
-            for keyword in keywords:
+            if any(
+                keyword.lower() in text
+                for keyword in keywords
+            ):
 
-                if keyword.lower() in document_lower:
+                matched.append(
+                    Document(
+                        page_content=content,
+                        metadata=metadata or {}
+                    )
+                )
 
-                    matched_documents.append({
-                        "content": document,
-                        "metadata": metadata
-                    })
+        return matched
 
-                    break
+    def semantic_search(
+        self,
+        query,
+        company,
+        year,
+        top_k=20
+    ):
 
-        return matched_documents
-
-    def semantic_search(self, query, company, year, top_k=5):
-
-        results = self.semantic_retriever.similarity_search(
+        return self.semantic_retriever.similarity_search(
             query=query,
             k=top_k,
             filter={
@@ -63,49 +64,49 @@ class HybridRetriever:
             }
         )
 
-        return results
+    def invoke(
+        self,
+        query,
+        company=None,
+        year=None,
+        top_k=20
+    ):
 
-    def retrieve(self, company, year, query, keywords):
+        if not company or year is None:
+            raise ValueError(
+                "Company and year are required."
+            )
 
-        # Step 1: Semantic search
+        # Extract useful financial search terms.
+        keywords = [
+            word for word in query.split()
+            if len(word) > 3
+        ]
+
         semantic_results = self.semantic_search(
             query=query,
             company=company,
-            year=year
+            year=year,
+            top_k=top_k
         )
 
-        # Step 2: Keyword search
         keyword_results = self.keyword_search(
             company=company,
             year=year,
             keywords=keywords
         )
 
-        # Step 3: Combine results without duplicates
-        combined_results = []
-        seen_content = set()
+        # Combine and deduplicate.
+        combined = []
+        seen = set()
 
-        for document in semantic_results:
+        for document in semantic_results + keyword_results:
 
             content = document.page_content
 
-            if content not in seen_content:
+            if content not in seen:
 
-                combined_results.append({
-                    "content": content,
-                    "metadata": document.metadata
-                })
+                seen.add(content)
+                combined.append(document)
 
-                seen_content.add(content)
-
-        for document in keyword_results:
-
-            content = document["content"]
-
-            if content not in seen_content:
-
-                combined_results.append(document)
-
-                seen_content.add(content)
-
-        return combined_results
+        return combined

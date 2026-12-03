@@ -6,6 +6,15 @@ import numpy as np
 from sentence_transformers import SentenceTransformer
 from langchain_core.documents import Document
 
+from ingestion.financial_table_parser import (
+    detect_financial_unit,
+    identify_header_rows,
+    is_separator_row,
+    is_unit_heading,
+    split_markdown_row,
+    strip_markdown,
+)
+
 
 # ==========================================================
 # CONFIGURATION
@@ -125,7 +134,86 @@ def split_long_paragraph(
 
 
 # ==========================================================
-# 4. STRUCTURE-AWARE MARKDOWN PARSING
+# 4. TABLE HEADER DETECTION
+# ==========================================================
+
+def split_table_header(rows: list[str]) -> tuple[list[str], list[str]]:
+    """
+    Split table lines into (header lines, data lines).
+
+    The header is every line from the top of the table down to the last
+    fiscal-year row, plus the |---| separator. Apple, for example, puts
+    the years in the second row:
+
+        |Net sales:|||Years ended|Years ended||     <- title row
+        |---|---|---|---|---|---|                   <- separator
+        ||September 28,<br>2024||September 30, ...  <- year row
+        |Products|$ 294,866||$ 298,085||...         <- first data row
+
+    All three header lines are repeated in every chunk of the table, so a
+    chunk holding "Operating income" still says which column is 2024.
+    Tables without year rows keep the old behaviour (first row + separator).
+    """
+
+    separator_index = None
+    content_indexes = []
+    content_cells = []
+
+    for index, line in enumerate(rows):
+
+        cells = split_markdown_row(line)
+
+        if is_separator_row(cells):
+            if separator_index is None:
+                separator_index = index
+            continue
+
+        content_indexes.append(index)
+        content_cells.append(cells)
+
+    header_end = 0
+
+    year_rows = identify_header_rows(content_cells)
+
+    if year_rows:
+        header_end = content_indexes[year_rows[-1]]
+
+    if separator_index is not None and separator_index <= header_end + 1:
+        header_end = max(header_end, separator_index)
+
+    return rows[:header_end + 1], rows[header_end + 1:]
+
+
+def group_continuation_rows(data_rows: list[str]) -> list[list[str]]:
+    """
+    Group each row with the following rows whose label cell is empty.
+
+    PDF conversion sometimes splits one block of stacked line items over
+    two Markdown rows (Microsoft balance sheet):
+
+        |Total assets<br>Current liabilities:<br>Accounts payable|$<br>512,163|...
+        ||$<br>21,996|...
+
+    The second row has no label and only makes sense together with the
+    first one, so both must land in the same chunk.
+    """
+
+    units = []
+
+    for row in data_rows:
+
+        cells = split_markdown_row(row)
+
+        if units and cells and not strip_markdown(cells[0]):
+            units[-1].append(row)
+        else:
+            units.append([row])
+
+    return units
+
+
+# ==========================================================
+# 5. STRUCTURE-AWARE MARKDOWN PARSING
 # ==========================================================
 
 def parse_markdown(text: str, embeddings) -> list[dict]:
@@ -143,6 +231,17 @@ def parse_markdown(text: str, embeddings) -> list[dict]:
     paragraph_lines = []
     table_lines = []
 
+    # Last short paragraphs of the current section, such as
+    # "(In millions, except per-share amounts)". Stored with each table
+    # as "table_context" so the KPI extractor knows the unit and can tell
+    # pro forma tables from the consolidated statements.
+    recent_paragraphs = []
+
+    def remember_context(text):
+
+        recent_paragraphs.append(text[:300])
+        del recent_paragraphs[:-2]
+
     def save_paragraph():
 
         nonlocal paragraph_lines
@@ -156,6 +255,8 @@ def parse_markdown(text: str, embeddings) -> list[dict]:
 
         if not paragraph:
             return
+
+        remember_context(" ".join(paragraph.split()))
 
         # Split exceptionally long paragraphs.
         parts = split_long_paragraph(
@@ -188,34 +289,19 @@ def parse_markdown(text: str, embeddings) -> list[dict]:
         if not rows:
             return
 
-        # Identify the header and separator.
-        header = rows[0]
+        # Identify all header lines: title rows, the separator and
+        # every fiscal-year row (not just the first line).
+        header_rows, data_rows = split_table_header(rows)
 
-        separator = None
-        data_start = 1
-
-        if len(rows) > 1 and re.fullmatch(
-            r"\|?[\s:|\-]+\|?",
-            rows[1]
-        ):
-            separator = rows[1]
-            data_start = 2
-
-        data_rows = rows[data_start:]
-
-        # Each table block repeats its header.
+        # Each table block repeats its full header.
         table_groups = []
         current_rows = []
 
-        for row in data_rows:
+        for row_unit in group_continuation_rows(data_rows):
 
-            candidate_rows = current_rows + [row]
+            candidate_rows = current_rows + row_unit
 
-            candidate = "\n".join(
-                [header]
-                + ([separator] if separator else [])
-                + candidate_rows
-            )
+            candidate = "\n".join(header_rows + candidate_rows)
 
             if (
                 current_rows
@@ -224,10 +310,10 @@ def parse_markdown(text: str, embeddings) -> list[dict]:
             ):
 
                 table_groups.append(current_rows)
-                current_rows = [row]
+                current_rows = list(row_unit)
 
             else:
-                current_rows.append(row)
+                current_rows.extend(row_unit)
 
         if current_rows:
             table_groups.append(current_rows)
@@ -236,20 +322,28 @@ def parse_markdown(text: str, embeddings) -> list[dict]:
         if not table_groups:
             table_groups = [[]]
 
+        table_context = " ".join(recent_paragraphs)
+
+        # Detect the unit once from the whole table, because a later
+        # chunk may not contain the "$" sign or the "(In millions)" row.
+        table_unit = detect_financial_unit(
+            table_context,
+            " > ".join(section_stack),
+            "\n".join(rows)
+        )
+
         for group_index, group in enumerate(table_groups):
 
-            table_content = [header]
-
-            if separator:
-                table_content.append(separator)
-
-            table_content.extend(group)
+            table_content = header_rows + group
 
             blocks.append({
                 "type": "table",
                 "text": "\n".join(table_content),
                 "section": " > ".join(section_stack),
-                "table_group": group_index
+                "table_group": group_index,
+                "table_context": table_context,
+                "table_unit": table_unit,
+                "header_rows": len(header_rows)
             })
 
     # Read each Markdown line.
@@ -275,6 +369,14 @@ def parse_markdown(text: str, embeddings) -> list[dict]:
 
             level = len(heading_match.group(1))
             heading_text = heading_match.group(2).strip()
+
+            # "## (In millions)" only states units. It must not replace
+            # a real section such as "BALANCE SHEETS".
+            if is_unit_heading(heading_text):
+                remember_context(heading_text)
+                continue
+
+            recent_paragraphs.clear()
 
             section_stack = section_stack[:level - 1]
 
@@ -302,7 +404,7 @@ def parse_markdown(text: str, embeddings) -> list[dict]:
 
 
 # ==========================================================
-# 5. SEMANTIC CHUNKING OF PARAGRAPHS
+# 6. SEMANTIC CHUNKING OF PARAGRAPHS
 # ==========================================================
 
 def semantic_group_paragraphs(
@@ -441,7 +543,7 @@ def semantic_group_paragraphs(
 
 
 # ==========================================================
-# 6. FINAL CHUNK SIZE VALIDATION
+# 7. FINAL CHUNK SIZE VALIDATION
 # ==========================================================
 
 def validate_chunks(
@@ -491,7 +593,7 @@ def validate_chunks(
 
 
 # ==========================================================
-# 7. MAIN CHUNKING FUNCTION
+# 8. MAIN CHUNKING FUNCTION
 # ==========================================================
 
 def chunk_markdown(
@@ -541,18 +643,28 @@ def chunk_markdown(
 
     for index, chunk in enumerate(chunks):
 
+        metadata = {
+            "source": str(markdown_file),
+            "chunk_id": index,
+            "section": chunk.get("section", ""),
+            "document_type": chunk["type"],
+            "token_count": count_tokens(
+                chunk["text"],
+                embeddings
+            )
+        }
+
+        # Extra table information used by the KPI extractor.
+        # ChromaDB metadata must not contain None values.
+        if chunk["type"] == "table":
+            metadata["table_group"] = int(chunk.get("table_group", 0))
+            metadata["table_context"] = chunk.get("table_context", "") or ""
+            metadata["table_unit"] = chunk.get("table_unit", "") or ""
+            metadata["table_header_rows"] = int(chunk.get("header_rows", 0))
+
         document = Document(
             page_content=chunk["text"],
-            metadata={
-                "source": str(markdown_file),
-                "chunk_id": index,
-                "section": chunk.get("section", ""),
-                "document_type": chunk["type"],
-                "token_count": count_tokens(
-                    chunk["text"],
-                    embeddings
-                )
-            }
+            metadata=metadata
         )
 
         documents.append(document)
@@ -563,7 +675,7 @@ def chunk_markdown(
 
 
 # ==========================================================
-# 8. TEST THE CHUNKER
+# 9. TEST THE CHUNKER
 # ==========================================================
 
 if __name__ == "__main__":

@@ -88,24 +88,49 @@ def save_metrics(company, year, metrics):
 
         ON CONFLICT (company, year)
 
-        DO UPDATE SET
+        
+    DO UPDATE SET
 
-            revenue = EXCLUDED.revenue,
-            net_income = EXCLUDED.net_income,
-            operating_income = EXCLUDED.operating_income,
-            cash_flow = EXCLUDED.cash_flow,
-            total_assets = EXCLUDED.total_assets,
-            total_liabilities = EXCLUDED.total_liabilities,
+        revenue = COALESCE(
+            EXCLUDED.revenue,
+            financial_metrics.revenue
+        ),
 
-            risk_factors = COALESCE(
-                EXCLUDED.risk_factors,
-                financial_metrics.risk_factors
-            ),
+        net_income = COALESCE(
+            EXCLUDED.net_income,
+            financial_metrics.net_income
+        ),
 
-            growth_drivers = COALESCE(
-                EXCLUDED.growth_drivers,
-                financial_metrics.growth_drivers
-            );
+        operating_income = COALESCE(
+            EXCLUDED.operating_income,
+            financial_metrics.operating_income
+        ),
+
+        cash_flow = COALESCE(
+            EXCLUDED.cash_flow,
+            financial_metrics.cash_flow
+        ),
+
+        total_assets = COALESCE(
+            EXCLUDED.total_assets,
+            financial_metrics.total_assets
+        ),
+
+        total_liabilities = COALESCE(
+            EXCLUDED.total_liabilities,
+            financial_metrics.total_liabilities
+        ),
+
+        risk_factors = COALESCE(
+            EXCLUDED.risk_factors,
+            financial_metrics.risk_factors
+        ),
+
+        growth_drivers = COALESCE(
+            EXCLUDED.growth_drivers,
+            financial_metrics.growth_drivers
+        );
+
     """, (
 
         company,
