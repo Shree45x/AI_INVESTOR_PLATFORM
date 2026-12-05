@@ -1,6 +1,6 @@
 
 from pathlib import Path
-from dotenv import load_dotenv
+from config import settings
 from sentence_transformers import SentenceTransformer
 
 from services.embedding_service import build_embedding_service
@@ -47,7 +47,7 @@ def ingest_document(pdf_path, embeddings, chunking_model, vector_store):
 
     markdown_file = converter.convert_pdf(
         pdf_path=str(pdf_file),
-        output_dir="data/markdown"
+        output_dir=str(settings.MARKDOWN_DIR),
     )
 
     # Step 2: Generate chunks
@@ -98,15 +98,13 @@ def ingest_directory(input_dir):
 
     # The chunker uses a SentenceTransformer tokenizer and encode method.
     chunking_model = SentenceTransformer(
-        "sentence-transformers/all-MiniLM-L6-v2",
-        device="cpu"
+        settings.CHUNKING_MODEL,
+        device=settings.CHUNKING_DEVICE,
     )
+    #initialize chromaDB
+    vector_store = ChromaVectorStore(embeddings=embeddings)
 
-    # Initialize ChromaDB
-    vector_store = ChromaVectorStore(
-        embeddings=embeddings,
-        persist_directory="data/chroma_db"
-    )
+    
 
     # Find PDFs
     pdf_files = list(Path(input_dir).glob("*.pdf"))
@@ -124,5 +122,4 @@ def ingest_directory(input_dir):
 
 
 if __name__ == "__main__":
-
-    ingest_directory("data/raw_pdfs")
+    ingest_directory(settings.RAW_PDF_DIR)

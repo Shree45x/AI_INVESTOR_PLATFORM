@@ -1,3 +1,20 @@
+# PDF -> Markdown
 pymupdf4llm==1.27.2.3
-transformers>=4.51.0
+
+# Chunking model (semantic chunker)
 sentence-transformers>=2.7.0
+transformers>=4.51.0
+numpy
+
+# LangChain + Ollama + Chroma
+langchain-core
+langchain-ollama
+langchain-chroma
+chromadb
+
+# Database
+psycopg2-binary
+
+# Config + validation
+python-dotenv
+pydantic>=2

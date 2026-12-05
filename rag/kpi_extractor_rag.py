@@ -1,7 +1,8 @@
 
 from typing import Optional
 
-from pydantic import BaseModel, Field
+from langchain_core.documents import Document
+from pydantic import BaseModel, ConfigDict, Field
 
 from llm.ollama_llm import get_structured_completion
 
@@ -47,6 +48,8 @@ KPI_CONFIG = {
 
 class FinancialNarrative(BaseModel):
 
+    model_config = ConfigDict(populate_by_name=True)
+
     risk_factors: Optional[list[str]] = Field(
         default=None,
         alias="Top Risk Factors",
@@ -56,9 +59,6 @@ class FinancialNarrative(BaseModel):
         default=None,
         alias="Top Growth Drivers",
     )
-
-    class Config:
-        populate_by_name = True
 
 
 # =========================================================
@@ -114,6 +114,45 @@ def retrieve_kpi_documents(
                 seen.add(content)
 
                 documents.append(document)
+
+    # Keyword pass: table chunks that are mostly numbers rank low in
+    # semantic search even when they hold the exact KPI row.
+    collection = getattr(
+        getattr(retriever, "client", None), "_collection", None
+    )
+
+    if collection is not None:
+
+        results = collection.get(
+            where={
+                "$and": [
+                    {"company": company},
+                    {"year": str(year)},
+                ]
+            },
+            include=["documents", "metadatas"],
+        )
+
+        aliases = [alias.lower() for alias in config["aliases"]]
+
+        for content, metadata in zip(
+            results["documents"] or [],
+            results["metadatas"] or [],
+        ):
+
+            if content in seen:
+                continue
+
+            if any(alias in content.lower() for alias in aliases):
+
+                seen.add(content)
+
+                documents.append(
+                    Document(
+                        page_content=content,
+                        metadata=metadata or {},
+                    )
+                )
 
     return documents
 
