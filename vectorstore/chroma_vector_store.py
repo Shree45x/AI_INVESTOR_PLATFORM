@@ -2,6 +2,8 @@
 import hashlib
 from langchain_chroma import Chroma
 
+from config import settings
+
 
 # Number of chunks processed in one batch
 BATCH_SIZE = 16
@@ -12,14 +14,18 @@ class ChromaVectorStore:
     def __init__(
         self,
         embeddings,
-        persist_directory="data/chroma_db"
+        persist_directory=None
     ):
+
+        # Use the configured folder unless the caller passes one explicitly
+        if persist_directory is None:
+            persist_directory = settings.CHROMA_PERSIST_DIR
 
         # Create or load persistent ChromaDB collection
         self.client = Chroma(
-            collection_name="financial_documents",
+            collection_name=settings.CHROMA_COLLECTION_NAME,
             embedding_function=embeddings,
-            persist_directory=persist_directory
+            persist_directory=str(persist_directory)
         )
 
     def upload_chunks(

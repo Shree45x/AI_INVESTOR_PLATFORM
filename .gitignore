@@ -108,3 +108,6 @@ dist/
 # Streamlit
 # ==============================
 .streamlit/secrets.toml
+
+# Local data: PDFs, generated markdown, vector DBs
+data/

@@ -9,8 +9,7 @@ def create_index():
 
     # Initialize ChromaDB collection
     vector_store = ChromaVectorStore(
-        embeddings=embeddings,
-        persist_directory="data/chroma_db"
+        embeddings=embeddings
     )
 
     print("Financial document collection is ready.")

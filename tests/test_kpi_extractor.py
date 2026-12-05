@@ -18,7 +18,6 @@ def main():
 
     vector_store = ChromaVectorStore(
         embeddings=embeddings,
-        persist_directory="data/chroma_db",
     )
 
     retriever = HybridRetriever(vector_store)

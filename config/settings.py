@@ -92,6 +92,17 @@ def check_database_settings():
             "Copy .env.example to .env and fill them in."
         )
 
+# --------------------------------------------------
+# 6. API server
+# --------------------------------------------------
+
+API_HOST = os.getenv("API_HOST", "127.0.0.1")
+API_PORT = int(os.getenv("API_PORT", "8000"))
+
+# Auto-restart the server when you save a file (handy while developing)
+API_RELOAD = os.getenv("API_RELOAD", "true").lower() == "true"
+
+
 
 # --------------------------------------------------
 # 5. Quick self-check:  python -m config.settings

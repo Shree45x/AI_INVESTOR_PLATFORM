@@ -16,9 +16,6 @@ from rag.kpi_extractor_rag import extract_financial_metrics
 from database.save_metrics import save_metrics
 
 
-load_dotenv()
-
-
 def parse_company_year(pdf_file: Path):
 
     parts = pdf_file.stem.split("_")
